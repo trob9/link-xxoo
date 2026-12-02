@@ -14,7 +14,12 @@ function isSupported(provider: string | undefined): provider is Provider {
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  providers: [Discord({}), Google({})],
+  providers: [
+    // Discord now sends an RFC 9207 `iss` param on the callback; Auth.js
+    // defaults the Discord issuer to a placeholder, so the check rejects it.
+    Discord({ issuer: "https://discord.com" }),
+    Google({}),
+  ],
   session: { strategy: "jwt" },
   pages: {
     signIn: "/login",
