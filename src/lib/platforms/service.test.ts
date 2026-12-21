@@ -137,6 +137,23 @@ describe("platform service", () => {
     expect(await svc.publicSnapshots(profileId)).toHaveLength(1);
   });
 
+  it("a sync still running for the old account cannot write onto a reconnected, different account", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const base = igOk();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { await gate; return base(url); }));
+    await svc.saveConnection({ profileId, provider: "instagram", tokens: tokens(), handle: null });
+    const row = await prisma.platformConnection.findFirstOrThrow();
+    const oldSync = svc.syncConnection(row.id);
+    await new Promise((r) => setTimeout(r, 50));
+    const reconnect = svc.saveConnection({ profileId, provider: "instagram", tokens: tokens({ externalId: "99" }), handle: null });
+    release();
+    await oldSync; await reconnect;
+    expect((await prisma.platformConnection.findFirstOrThrow()).externalId).toBe("99");
+    expect(await svc.publicSnapshots(profileId)).toEqual([]);
+    expect((await svc.syncConnection(row.id)).ok).toBe(true); // fresh sync works for the new account
+  });
+
   it("owner-scoped actions can't reach another profile's connection", async () => {
     vi.stubGlobal("fetch", igOk());
     await svc.saveConnection({ profileId, provider: "instagram", tokens: tokens(), handle: null });

@@ -16,6 +16,18 @@ export type Result = { ok: true; message?: string } | { ok: false; error: string
 // tokens rotate. One in-flight sync per connection (single server process).
 const inflight = new Map<string, Promise<Result>>();
 
+const CHANGED: Result = { ok: false, error: "The connection changed while syncing. Sync again." };
+
+/**
+ * Write bound to the account this sync read. If the owner reconnected as a
+ * different account meanwhile (externalId differs), nothing is written, so an
+ * old account's numbers can never land on the new connection.
+ */
+async function guardedWrite(row: { id: string; externalId: string }, data: Record<string, unknown>): Promise<boolean> {
+  const r = await prisma.platformConnection.updateMany({ where: { id: row.id, externalId: row.externalId }, data });
+  return r.count === 1;
+}
+
 export async function saveConnection(args: {
   profileId: string;
   provider: ProviderId;
@@ -23,6 +35,13 @@ export async function saveConnection(args: {
   handle: string | null;
 }) {
   const { profileId, provider, tokens, handle } = args;
+  // Let a sync already running for this connection finish first, so the
+  // follow-up sync starts fresh instead of joining the old account's one.
+  const prior = await prisma.platformConnection.findUnique({
+    where: { profileId_provider: { profileId, provider } },
+    select: { id: true },
+  });
+  if (prior) await inflight.get(prior.id)?.catch(() => undefined);
   const c = ctx(provider, profileId);
   const data = {
     externalId: tokens.externalId,
@@ -50,11 +69,8 @@ export async function saveConnection(args: {
   });
 }
 
-async function markExpired(id: string, message: string): Promise<Result> {
-  await prisma.platformConnection.update({
-    where: { id },
-    data: { status: "expired", lastError: message },
-  });
+async function markExpired(row: { id: string; externalId: string }, message: string): Promise<Result> {
+  if (!(await guardedWrite(row, { status: "expired", lastError: message }))) return CHANGED;
   return { ok: false, error: message };
 }
 
@@ -78,7 +94,7 @@ async function runSync(id: string): Promise<Result> {
     throw e;
   }
   // Unreadable ciphertext (key rotated, row tampered): only reconnecting helps.
-  if (!access) return markExpired(id, `Reconnect ${provider.name} to continue.`);
+  if (!access) return markExpired(row, `Reconnect ${provider.name} to continue.`);
 
   try {
     if (provider.needsRefresh({ accessExpiresAt: row.accessExpiresAt }, new Date())) {
@@ -86,15 +102,13 @@ async function runSync(id: string): Promise<Result> {
         const t = await provider.refresh({ accessToken: access, refreshToken: refreshTok, accessExpiresAt: row.accessExpiresAt });
         if (t) {
           // Persist before using it: a rotated refresh token is the only valid one now.
-          await prisma.platformConnection.update({
-            where: { id },
-            data: {
-              accessTokenEnc: seal(t.accessToken, c),
-              refreshTokenEnc: t.refreshToken ? seal(t.refreshToken, c) : row.refreshTokenEnc,
-              accessExpiresAt: t.accessExpiresAt,
-              refreshExpiresAt: t.refreshExpiresAt ?? row.refreshExpiresAt,
-            },
+          const stored = await guardedWrite(row, {
+            accessTokenEnc: seal(t.accessToken, c),
+            refreshTokenEnc: t.refreshToken ? seal(t.refreshToken, c) : row.refreshTokenEnc,
+            accessExpiresAt: t.accessExpiresAt,
+            refreshExpiresAt: t.refreshExpiresAt ?? row.refreshExpiresAt,
           });
+          if (!stored) return CHANGED;
           access = t.accessToken;
         }
       } catch (e) {
@@ -106,33 +120,24 @@ async function runSync(id: string): Promise<Result> {
 
     const snap = await provider.fetchSnapshot({ accessToken: access });
     const { handle, ...snapshot } = snap;
-    await prisma.platformConnection.update({
-      where: { id },
-      data: {
-        snapshot: JSON.stringify(snapshot),
-        snapshotAt: new Date(),
-        lastSyncAt: new Date(),
-        lastError: null,
-        status: "active",
-        handle: handle ?? row.handle,
-      },
+    const saved = await guardedWrite(row, {
+      snapshot: JSON.stringify(snapshot),
+      snapshotAt: new Date(),
+      lastSyncAt: new Date(),
+      lastError: null,
+      status: "active",
+      handle: handle ?? row.handle,
     });
-    return { ok: true };
+    return saved ? { ok: true } : CHANGED;
   } catch (e) {
     if (e instanceof PlatformError) {
-      if (e.reauth) return markExpired(id, e.message);
-      await prisma.platformConnection.update({
-        where: { id },
-        data: { lastError: e.message, lastSyncAt: new Date() },
-      });
+      if (e.reauth) return markExpired(row, e.message);
+      if (!(await guardedWrite(row, { lastError: e.message, lastSyncAt: new Date() }))) return CHANGED;
       return { ok: false, error: e.message };
     }
     // Unknown failure: keep the connection, show something generic, log no detail.
     console.error("platform sync failed", row.provider, e instanceof Error ? e.name : "error");
-    await prisma.platformConnection.update({
-      where: { id },
-      data: { lastError: "Something went wrong while syncing. Try again later.", lastSyncAt: new Date() },
-    });
+    if (!(await guardedWrite(row, { lastError: "Something went wrong while syncing. Try again later.", lastSyncAt: new Date() }))) return CHANGED;
     return { ok: false, error: "Something went wrong while syncing. Try again later." };
   }
 }
