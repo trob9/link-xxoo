@@ -14,6 +14,7 @@ import LinkButton from "./_components/LinkButton";
 import SensitiveGate from "./_components/SensitiveGate";
 import SocialIcons from "./_components/SocialIcons";
 import ViewBeacon from "./_components/ViewBeacon";
+import CreateYourOwn from "./_components/CreateYourOwn";
 import SubpageLinks from "./_components/SubpageLinks";
 import { readMediaKit } from "@/lib/media-kit";
 import { hasAnyContent } from "@/lib/platforms/merge";
@@ -202,6 +203,8 @@ export default async function ProfilePage({
       />
 
       <SocialIcons socials={profile.socialLinks} />
+
+      <CreateYourOwn />
     </div>
   );
 
