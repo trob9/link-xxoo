@@ -52,6 +52,8 @@ async function main() {
   await prisma.socialLink.deleteMany({ where: { profileId: profile.id } });
   await prisma.customTheme.deleteMany({ where: { profileId: profile.id } });
   await prisma.profileView.deleteMany({ where: { profileId: profile.id } });
+  await prisma.brand.deleteMany({ where: { profileId: profile.id } });
+  await prisma.mediaKit.deleteMany({ where: { profileId: profile.id } });
   await prisma.link.create({
     data: {
       profileId: profile.id,

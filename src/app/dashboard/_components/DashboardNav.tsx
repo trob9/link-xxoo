@@ -9,6 +9,8 @@ type NavItem = { href: string; label: string };
 
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Links" },
+  { href: "/dashboard/brands", label: "Brands" },
+  { href: "/dashboard/media-kit", label: "Media kit" },
   { href: "/dashboard/theme", label: "Theme" },
   { href: "/dashboard/analytics", label: "Analytics" },
   { href: "/dashboard/settings", label: "Settings" },

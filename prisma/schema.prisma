@@ -62,6 +62,55 @@ model Profile {
   links        Link[]
   customThemes CustomTheme[]
   views        ProfileView[]
+  brands       Brand[]
+  mediaKit     MediaKit?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// A brand the owner has worked with, shown as a logo grid on /{username}/brands.
+// The logo is stored the same way the avatar is: an upload, re-encoded
+// server-side to WebP, kept as bytes and served from a route handler (the
+// deploy host's CSP only allows img-src 'self', so hotlinked logos would be
+// blocked anyway). The bytes are never selected in list queries.
+model Brand {
+  id        String  @id @default(cuid())
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  name      String
+  url       String?
+  logoImage Bytes?
+  order     Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([profileId, order])
+}
+
+// The owner's self-reported stats for /{username}/media-kit. One row per
+// profile, created the first time they save. Every number is nullable: null
+// means "not entered" and is simply not shown, so nothing here is ever a
+// made-up default. The three list columns hold JSON arrays validated by
+// src/lib/media-kit.ts on the way in and parsed defensively on the way out.
+model MediaKit {
+  id        String  @id @default(cuid())
+  profileId String  @unique
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  periodLabel    String? // e.g. "Last 30 days"
+  reelViews      Int?
+  likes          Int?
+  followers      Int?
+  reach          Int?
+  engagementRate Float? // percent, 0-100
+
+  malePct   Float? // percent, 0-100
+  femalePct Float?
+  ageBands  String? // JSON: [{ label, all, male?, female? }]
+  countries String? // JSON: [{ name, code?, pct }]
+  cities    String? // JSON: [{ name, pct }]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

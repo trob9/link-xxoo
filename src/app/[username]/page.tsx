@@ -14,6 +14,8 @@ import LinkButton from "./_components/LinkButton";
 import SensitiveGate from "./_components/SensitiveGate";
 import SocialIcons from "./_components/SocialIcons";
 import ViewBeacon from "./_components/ViewBeacon";
+import SubpageLinks from "./_components/SubpageLinks";
+import { hasMediaKitContent, readMediaKit } from "@/lib/media-kit";
 
 // Past this many links the entrance delay stops growing — see the comment at
 // the render site below.
@@ -53,6 +55,10 @@ const getProfileForDisplay = cache(async (username: string) => {
         orderBy: [{ featured: "desc" }, { order: "asc" }],
       },
       socialLinks: { orderBy: { order: "asc" } },
+      // Only whether brands exist matters here, not the rows (or their logo
+      // blobs); the media kit row is small.
+      _count: { select: { brands: true } },
+      mediaKit: true,
     },
   });
 });
@@ -185,6 +191,12 @@ export default async function ProfilePage({
           index={Math.min(index, STAGGER_CAP)}
         />
       ))}
+
+      <SubpageLinks
+        username={profile.username}
+        showBrands={profile._count.brands > 0}
+        showMediaKit={hasMediaKitContent(readMediaKit(profile.mediaKit))}
+      />
 
       <SocialIcons socials={profile.socialLinks} />
     </div>
