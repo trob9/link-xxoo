@@ -123,6 +123,20 @@ describe("platform service", () => {
     expect((await prisma.platformConnection.findFirstOrThrow()).status).toBe("expired");
   });
 
+  it("reconnecting as a different account drops the old account's numbers", async () => {
+    vi.stubGlobal("fetch", igOk());
+    await svc.saveConnection({ profileId, provider: "instagram", tokens: tokens(), handle: null });
+    const row = await prisma.platformConnection.findFirstOrThrow();
+    await svc.syncConnection(row.id);
+    expect(await svc.publicSnapshots(profileId)).toHaveLength(1);
+    await svc.saveConnection({ profileId, provider: "instagram", tokens: tokens({ externalId: "99" }), handle: null });
+    expect(await svc.publicSnapshots(profileId)).toEqual([]);
+    // same account again keeps its numbers
+    await svc.syncConnection(row.id);
+    await svc.saveConnection({ profileId, provider: "instagram", tokens: tokens({ externalId: "99" }), handle: null });
+    expect(await svc.publicSnapshots(profileId)).toHaveLength(1);
+  });
+
   it("owner-scoped actions can't reach another profile's connection", async () => {
     vi.stubGlobal("fetch", igOk());
     await svc.saveConnection({ profileId, provider: "instagram", tokens: tokens(), handle: null });

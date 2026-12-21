@@ -35,10 +35,18 @@ export async function saveConnection(args: {
     status: "active",
     lastError: null,
   };
+  // Reconnecting as a DIFFERENT platform account must not keep showing the
+  // old account's numbers under the new one while the first sync is pending
+  // (or if it fails): drop the stale snapshot in the same write.
+  const existing = await prisma.platformConnection.findUnique({
+    where: { profileId_provider: { profileId, provider } },
+    select: { externalId: true },
+  });
+  const changed = existing !== null && existing.externalId !== tokens.externalId;
   await prisma.platformConnection.upsert({
     where: { profileId_provider: { profileId, provider } },
     create: { profileId, provider, ...data },
-    update: data,
+    update: changed ? { ...data, snapshot: null, snapshotAt: null, lastSyncAt: null } : data,
   });
 }
 
