@@ -33,6 +33,7 @@ async function main() {
     avatarImage: null,
     avatarShape: "circle",
     avatarEnabled: true,
+    sensitiveContent: false,
     themePreset: "dawn",
     themeConfig: null,
     activeThemeId: null,

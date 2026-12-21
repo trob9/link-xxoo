@@ -24,11 +24,20 @@ const getData = cache(async (username: string) => {
       displayName: true,
       themePreset: true,
       themeConfig: true,
+      sensitiveContent: true,
       mediaKit: true,
+      // Existing profile data reused as the booking contact: the email icon
+      // the owner already set up, if any.
+      socialLinks: { where: { platform: "email" }, orderBy: { order: "asc" }, take: 1 },
     },
   });
   if (!profile) return null;
-  return { profile, kit: readMediaKit(profile.mediaKit) };
+  return {
+    profile,
+    kit: readMediaKit(profile.mediaKit),
+    updatedAt: profile.mediaKit?.updatedAt ?? null,
+    email: profile.socialLinks[0]?.url ?? null,
+  };
 });
 
 export async function generateMetadata({
@@ -106,7 +115,7 @@ export default async function MediaKitPublicPage({
   const { username } = await params;
   const data = await getData(username);
   if (!data) notFound();
-  const { profile, kit } = data;
+  const { profile, kit, updatedAt, email } = data;
 
   const stats: { label: string; value: string }[] = [];
   if (kit.reelViews !== null) stats.push({ label: "Reel views", value: formatCompact(kit.reelViews) });
@@ -122,7 +131,16 @@ export default async function MediaKitPublicPage({
     <SubpageShell
       profile={profile}
       title="Media kit"
-      subtitle={hasStats(kit) && kit.periodLabel ? kit.periodLabel : null}
+      subtitle={
+        [
+          hasStats(kit) && kit.periodLabel ? kit.periodLabel : null,
+          hasMediaKitContent(kit) && updatedAt
+            ? `Updated ${updatedAt.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null
+      }
     >
       {!hasMediaKitContent(kit) ? (
         <EmptyNote>{profile.displayName} hasn&rsquo;t added a media kit yet.</EmptyNote>
@@ -180,6 +198,20 @@ export default async function MediaKitPublicPage({
                   </Card>
                 ) : null}
               </div>
+            </section>
+          ) : null}
+
+          {email ? (
+            <section aria-labelledby="mk-contact">
+              <h2 id="mk-contact" className="mb-2" style={{ fontSize: 22, fontWeight: 700 }}>
+                Work together
+              </h2>
+              <p style={{ color: "var(--pt-ink-muted)", fontSize: 15 }}>
+                For collaborations and bookings:{" "}
+                <a href={`mailto:${email}`} className="font-semibold underline underline-offset-4" style={{ color: "var(--pt-ink)" }}>
+                  {email}
+                </a>
+              </p>
             </section>
           ) : null}
         </div>

@@ -14,6 +14,7 @@ const getData = cache(async (username: string) => {
       displayName: true,
       themePreset: true,
       themeConfig: true,
+      sensitiveContent: true,
     },
   });
   if (!profile) return null;

@@ -152,4 +152,28 @@ test.describe("brands + media kit", () => {
     await page.goto("/e2e-tester/media-kit");
     await expect(page.getByText(/hasn.t added a media kit yet/)).toBeVisible();
   });
+
+  test("sensitive-content gate also covers the brands and media-kit pages", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    const toggle = page.getByRole("switch", { name: "Sensitive content" });
+    // Click until it reads "on": a click before hydration does nothing.
+    await expect(async () => {
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", "true", { timeout: 500 });
+    }).toPass();
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await expect(page.getByText("Saved")).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("switch", { name: "Sensitive content" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    for (const route of ["brands", "media-kit"]) {
+      await page.goto(`/e2e-tester/${route}`);
+      await expect(page.getByText("This profile may contain sensitive content")).toBeVisible();
+    }
+  });
 });

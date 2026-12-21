@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { profileThemeStyle } from "@/lib/profile-theme";
+import SensitiveGate from "./SensitiveGate";
 
 // Frame shared by the public sub-pages. Reads top to bottom as: back link,
 // whose page it is, the page title, then the content — so it still makes
@@ -16,6 +17,9 @@ export default function SubpageShell({
     displayName: string;
     themePreset: string;
     themeConfig: string | null;
+    // Required on purpose: every sub-page must honour the same interstitial
+    // the main profile page shows, so a new sub-page can't forget the gate.
+    sensitiveContent: boolean;
   };
   title: string;
   subtitle?: string | null;
@@ -48,7 +52,7 @@ export default function SubpageShell({
             </p>
           ) : null}
         </header>
-        {children}
+        {profile.sensitiveContent ? <SensitiveGate>{children}</SensitiveGate> : children}
       </main>
     </div>
   );
