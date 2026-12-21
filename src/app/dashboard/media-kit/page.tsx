@@ -1,12 +1,20 @@
 import { prisma } from "@/lib/prisma";
 import { requireProfile } from "@/lib/session";
 import { hasMediaKitContent, readMediaKit } from "@/lib/media-kit";
+import { platformViews } from "@/lib/platforms/view";
 import { MediaKitForm } from "../_components/MediaKitForm";
+import { PlatformConnections } from "../_components/PlatformConnections";
 
-export default async function MediaKitPage() {
+export default async function MediaKitPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ platform?: string }>;
+}) {
+  const { platform } = await searchParams;
   const { profile } = await requireProfile();
   const row = await prisma.mediaKit.findUnique({ where: { profileId: profile.id } });
   const data = readMediaKit(row);
+  const views = await platformViews(profile.id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -28,6 +36,7 @@ export default async function MediaKitPage() {
           </a>
         ) : null}
       </header>
+      <PlatformConnections views={views} flash={platform ?? null} />
       <MediaKitForm data={data} />
     </div>
   );

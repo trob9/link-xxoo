@@ -15,7 +15,9 @@ import SensitiveGate from "./_components/SensitiveGate";
 import SocialIcons from "./_components/SocialIcons";
 import ViewBeacon from "./_components/ViewBeacon";
 import SubpageLinks from "./_components/SubpageLinks";
-import { hasMediaKitContent, readMediaKit } from "@/lib/media-kit";
+import { readMediaKit } from "@/lib/media-kit";
+import { hasAnyContent } from "@/lib/platforms/merge";
+import { publicSnapshots } from "@/lib/platforms/service";
 
 // Past this many links the entrance delay stops growing — see the comment at
 // the render site below.
@@ -138,6 +140,7 @@ export default async function ProfilePage({
   const { username } = await params;
   const profile = await getProfileForDisplay(username);
   if (!profile) notFound();
+  const snapshots = await publicSnapshots(profile.id);
 
   const avatarSrc = await resolveAvatarSrc(profile);
   const avatarRadius = AVATAR_SHAPE_RADIUS[profile.avatarShape as AvatarShape];
@@ -195,7 +198,7 @@ export default async function ProfilePage({
       <SubpageLinks
         username={profile.username}
         showBrands={profile._count.brands > 0}
-        showMediaKit={hasMediaKitContent(readMediaKit(profile.mediaKit))}
+        showMediaKit={hasAnyContent(readMediaKit(profile.mediaKit), snapshots)}
       />
 
       <SocialIcons socials={profile.socialLinks} />

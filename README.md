@@ -83,6 +83,29 @@ Google serves profile pictures from `lh3.googleusercontent.com`, so the
 deploy host's `Content-Security-Policy` (`img-src`) has to allow it — see
 the site's entry in the deployment framework's `sites.yaml`.
 
+## Platform insights (Instagram)
+
+The media kit can pull real numbers from a connected Instagram professional
+(Business or Creator) account. Owners connect and disconnect from
+**Dashboard -> Media kit -> Connect your accounts**.
+
+- **Scopes:** `instagram_business_basic` and `instagram_business_manage_insights` only.
+- **Tokens:** sealed with AES-256-GCM (`PLATFORM_TOKEN_KEY`), bound to the profile, never sent to the browser or logged. The 60-day token is refreshed automatically.
+- **Sync:** on demand (Sync now, one a minute) and hourly in the background for connections older than 12 hours.
+- **Precedence:** a sync never writes to the manual media kit. Manual numbers always show as "Entered by the creator". Synced numbers appear in their own per-platform block labelled with the platform and sync date. For audience gender/age/countries/cities, a group the owner typed by hand wins; otherwise the synced group shows, labelled with its platform. Anything Instagram does not return is left out, never estimated.
+- **States:** not configured (no Connect button), not connected, active, expired (reconnect), and temporary platform failure (last good numbers kept).
+- **Adding a platform later (e.g. YouTube):** implement `PlatformProvider` in `src/lib/platforms/<name>.ts`, add it to `registry.ts` and to `ProviderId` in `types.ts`, add its env vars here. Routes, dashboard, merge and schema do not name platforms.
+
+### Instagram app setup (needs the account owner, cannot be automated)
+
+1. https://developers.facebook.com/apps -> **Create app** -> type **Business**.
+2. Add the product **Instagram** -> **API setup with Instagram login**.
+3. Copy the **Instagram app ID** and **Instagram app secret** into `.env.production` as `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET`.
+4. Under **Set up Instagram business login**, add the redirect URL `https://link.xxoo.ooo/api/platforms/instagram/callback`.
+5. **App roles -> Roles -> Instagram testers**: add her Instagram account; she accepts the invite in Instagram (Settings -> Website permissions -> Apps and websites -> Tester invites). In development mode (standard access) only accounts with a role on the app can connect.
+6. Her Instagram account must be Business or Creator. Audience demographics need 100+ followers.
+7. Restart the container. Going beyond testers needs Meta App Review (advanced access) plus Business Verification.
+
 ## Tests
 
 ```bash

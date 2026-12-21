@@ -64,6 +64,7 @@ model Profile {
   views        ProfileView[]
   brands       Brand[]
   mediaKit     MediaKit?
+  connections  PlatformConnection[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -114,6 +115,43 @@ model MediaKit {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// One linked social account (Instagram now; more later) per profile per provider.
+// Tokens are AES-256-GCM sealed (src/lib/secret-box.ts) and never selected into
+// anything that reaches the browser. `status` is "active" or "expired" (the
+// owner must reconnect); `lastError` holds a short human-readable reason.
+model PlatformConnection {
+  id        String  @id @default(cuid())
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  provider  String // "instagram"
+
+  externalId String // the platform's id for the account
+  handle     String? // display handle / name, for the UI only
+  scopes     String? // space-separated scopes actually granted
+
+  accessTokenEnc  String
+  refreshTokenEnc String?
+  accessExpiresAt DateTime?
+  refreshExpiresAt DateTime?
+
+  status     String    @default("active")
+  lastError  String?
+  // Owner switch: false keeps the connection (and its numbers) private.
+  showPublic Boolean   @default(true)
+  lastSyncAt DateTime?
+
+  // Latest synced numbers as JSON (see src/lib/platforms/types.ts). One row
+  // per connection, replaced on each successful sync; manual media-kit
+  // entries live in MediaKit and are never touched by a sync.
+  snapshot   String?
+  snapshotAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([profileId, provider])
 }
 
 // A theme the owner designed and named. Real rows rather than a JSON array on

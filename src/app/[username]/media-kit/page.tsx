@@ -2,14 +2,16 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { formatCompact, formatPct, hasStats, readMediaKit } from "@/lib/media-kit";
 import {
-  formatCompact,
-  formatPct,
-  hasGender,
-  hasMediaKitContent,
-  hasStats,
-  readMediaKit,
-} from "@/lib/media-kit";
+  hasAnyContent,
+  hasAudience as hasResolvedAudience,
+  platformBlocks,
+  resolveAudience,
+  sourceLabel,
+  type Source,
+} from "@/lib/platforms/merge";
+import { publicSnapshots } from "@/lib/platforms/service";
 import SubpageShell from "../_components/SubpageShell";
 import EmptyNote from "../_components/EmptyNote";
 import AgeCard from "../_components/AgeCard";
@@ -32,9 +34,14 @@ const getData = cache(async (username: string) => {
     },
   });
   if (!profile) return null;
+  const kit = readMediaKit(profile.mediaKit);
+  const snaps = await publicSnapshots(profile.id);
   return {
     profile,
-    kit: readMediaKit(profile.mediaKit),
+    kit,
+    snaps,
+    audience: resolveAudience(kit, snaps),
+    blocks: platformBlocks(snaps),
     updatedAt: profile.mediaKit?.updatedAt ?? null,
     email: profile.socialLinks[0]?.url ?? null,
   };
@@ -52,7 +59,7 @@ export async function generateMetadata({
   return { title, openGraph: { title, type: "website", url: `/${username}/media-kit` } };
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function Card({ title, source, children }: { title: string; source: Source; children: React.ReactNode }) {
   return (
     <section
       className="rounded-xl p-5"
@@ -68,6 +75,9 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
         {title}
       </h3>
       {children}
+      <p className="mt-4" style={{ fontSize: 12, color: "var(--pt-ink-muted)" }}>
+        Source: {sourceLabel(source)}
+      </p>
     </section>
   );
 }
@@ -115,7 +125,7 @@ export default async function MediaKitPublicPage({
   const { username } = await params;
   const data = await getData(username);
   if (!data) notFound();
-  const { profile, kit, updatedAt, email } = data;
+  const { profile, kit, updatedAt, email, snaps, audience, blocks } = data;
 
   const stats: { label: string; value: string }[] = [];
   if (kit.reelViews !== null) stats.push({ label: "Reel views", value: formatCompact(kit.reelViews) });
@@ -124,8 +134,8 @@ export default async function MediaKitPublicPage({
   if (kit.reach !== null) stats.push({ label: "Reach", value: formatCompact(kit.reach) });
   if (kit.engagementRate !== null) stats.push({ label: "Engagement", value: formatPct(kit.engagementRate) });
 
-  const hasAudience =
-    hasGender(kit) || kit.ageBands.length > 0 || kit.countries.length > 0 || kit.cities.length > 0;
+  const hasAudience = hasResolvedAudience(audience);
+  const anyContent = hasAnyContent(kit, snaps);
 
   return (
     <SubpageShell
@@ -134,7 +144,7 @@ export default async function MediaKitPublicPage({
       subtitle={
         [
           hasStats(kit) && kit.periodLabel ? kit.periodLabel : null,
-          hasMediaKitContent(kit) && updatedAt
+          anyContent && updatedAt
             ? `Updated ${updatedAt.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`
             : null,
         ]
@@ -142,13 +152,16 @@ export default async function MediaKitPublicPage({
           .join(" · ") || null
       }
     >
-      {!hasMediaKitContent(kit) ? (
+      {!anyContent ? (
         <EmptyNote>{profile.displayName} hasn&rsquo;t added a media kit yet.</EmptyNote>
       ) : (
         <div className="flex flex-col gap-10">
           {stats.length > 0 ? (
             <section aria-labelledby="mk-stats">
               <h2 id="mk-stats" className="sr-only">Headline numbers</h2>
+              <p className="mb-3" style={{ fontSize: 12, color: "var(--pt-ink-muted)" }}>
+                Source: {sourceLabel({ kind: "owner" })}
+              </p>
               <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 {stats.map((s) => (
                   <div
@@ -171,30 +184,62 @@ export default async function MediaKitPublicPage({
             </section>
           ) : null}
 
+          {blocks.map((b) => (
+            <section key={b.provider} aria-labelledby={`mk-${b.provider}`}>
+              <h2 id={`mk-${b.provider}`} className="mb-1" style={{ fontSize: 22, fontWeight: 700 }}>
+                {b.name}
+              </h2>
+              <p className="mb-3" style={{ fontSize: 12, color: "var(--pt-ink-muted)" }}>
+                Source: {b.name}, synced{" "}
+                {new Date(b.asOf).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}
+              </p>
+              <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                {b.stats.map((st) => (
+                  <div
+                    key={st.key}
+                    className="rounded-xl p-5"
+                    style={{
+                      background: "var(--pt-surface)",
+                      border: "2px solid color-mix(in srgb, var(--pt-ink) 20%, transparent)",
+                    }}
+                  >
+                    <dt style={{ fontSize: 12, letterSpacing: "0.08em", color: "var(--pt-ink-muted)", fontWeight: 600 }} className="uppercase">
+                      {st.label}
+                      {st.window ? ` · ${st.window}` : ""}
+                    </dt>
+                    <dd style={{ fontSize: 32, fontWeight: 700, lineHeight: 1.1 }} className="mt-1">
+                      {st.kind === "pct" ? formatPct(st.value) : formatCompact(st.value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+
           {hasAudience ? (
             <section aria-labelledby="mk-audience">
               <h2 id="mk-audience" className="mb-4" style={{ fontSize: 22, fontWeight: 700 }}>
                 Audience demographics
               </h2>
               <div className="grid gap-4 md:grid-cols-2">
-                {hasGender(kit) ? (
-                  <Card title="Gender">
-                    <GenderDonut male={kit.malePct as number} female={kit.femalePct as number} />
+                {audience.gender ? (
+                  <Card title="Gender" source={audience.gender.source}>
+                    <GenderDonut male={audience.gender.value.male} female={audience.gender.value.female} />
                   </Card>
                 ) : null}
-                {kit.ageBands.length > 0 ? (
-                  <Card title="Age and gender">
-                    <AgeCard bands={kit.ageBands} />
+                {audience.ageBands ? (
+                  <Card title="Age and gender" source={audience.ageBands.source}>
+                    <AgeCard bands={audience.ageBands.value} />
                   </Card>
                 ) : null}
-                {kit.countries.length > 0 ? (
-                  <Card title="Top countries">
-                    <Bars rows={kit.countries.map((c) => ({ label: c.name, pct: c.pct }))} />
+                {audience.countries ? (
+                  <Card title="Top countries" source={audience.countries.source}>
+                    <Bars rows={audience.countries.value.map((c) => ({ label: c.name, pct: c.pct }))} />
                   </Card>
                 ) : null}
-                {kit.cities.length > 0 ? (
-                  <Card title="Top cities">
-                    <Bars rows={kit.cities.map((c) => ({ label: c.name, pct: c.pct }))} />
+                {audience.cities ? (
+                  <Card title="Top cities" source={audience.cities.source}>
+                    <Bars rows={audience.cities.value.map((c) => ({ label: c.name, pct: c.pct }))} />
                   </Card>
                 ) : null}
               </div>
